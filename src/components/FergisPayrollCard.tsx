@@ -13,6 +13,7 @@ import {
   isFergisName,
   saveFergisConfig,
 } from '@/lib/fergis';
+import { downloadFergisPdf } from '@/lib/fergisPdf';
 
 interface FergisPayrollCardProps {
   appointments: Appointment[]; // todas las citas (sin canceladas); la tarjeta filtra por quincena
@@ -100,6 +101,61 @@ export default function FergisPayrollCard({ appointments }: FergisPayrollCardPro
   const hasOddRate = done.some((r) => Math.abs(r.calc.hourlyRate - configRate) > 0.001);
   const hasCorrectedRate = done.some((r) => r.calc.rateCorrected);
 
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const handleDownloadPdf = async () => {
+    if (isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    const fmtDate = (d?: string) => (d ? d.split('-').reverse().join('/') : '');
+    try {
+      await downloadFergisPdf({
+        periodLabel: quincena.label,
+        fileSuffix: `${quincena.start}_${quincena.end}`,
+        monthlySalary: config.monthlySalary,
+        monthlyHours: config.monthlyHours,
+        hourlyRate: configRate,
+        defaultPercent: config.defaultPercent,
+        salaryQuincena,
+        totalHours: totalMinutes / 60,
+        totalDeduction,
+        totalCommission,
+        totalTips,
+        tipsCount,
+        totalPay,
+        totalCharged,
+        spaKeeps,
+        pendingCount: pending.length,
+        rows: done.map(({ apt, calc, tip }) => ({
+          date: fmtDate(apt.date),
+          schedule: `${formatTime12(apt.time)} - ${formatTime12(addMinutes(apt.time, calc.durationMinutes))}`,
+          minutes: calc.durationMinutes,
+          client: apt.clientName,
+          service: apt.serviceName,
+          price: calc.price,
+          hours: calc.hours,
+          hourlyRate: calc.hourlyRate,
+          deduction: calc.deduction,
+          percent: calc.percent,
+          commission: calc.commission,
+          tip,
+          forFergis: round2(calc.commission - calc.deduction + tip),
+          note: calc.rateCorrected ? `corregido (se ingresó ${money(calc.enteredRate)})` : undefined,
+        })),
+        tipOnlyRows: otherTipApts.map((a) => ({
+          date: fmtDate(a.date),
+          schedule: formatTime12(a.time),
+          client: a.clientName,
+          service: a.serviceName,
+          tip: Number(a.tipAmount) || 0,
+        })),
+      });
+    } catch (err) {
+      console.error(err);
+      alert('No se pudo generar el PDF. Intenta de nuevo.');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
   const openConfig = () => {
     setDraft({
       salary: String(config.monthlySalary),
@@ -157,8 +213,17 @@ export default function FergisPayrollCard({ appointments }: FergisPayrollCardPro
           </button>
           <button
             type="button"
+            onClick={handleDownloadPdf}
+            disabled={isGeneratingPdf}
+            className="ml-1 px-3 py-1.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-container flex items-center gap-1 disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-base">picture_as_pdf</span>
+            {isGeneratingPdf ? 'Generando…' : 'PDF'}
+          </button>
+          <button
+            type="button"
             onClick={() => (isEditingConfig ? setIsEditingConfig(false) : openConfig())}
-            className="ml-1 px-3 py-1.5 rounded-xl bg-surface-container-high text-xs font-bold text-on-surface-variant hover:text-primary"
+            className="px-3 py-1.5 rounded-xl bg-surface-container-high text-xs font-bold text-on-surface-variant hover:text-primary"
           >
             {isEditingConfig ? 'Cerrar' : 'Ajustes'}
           </button>
