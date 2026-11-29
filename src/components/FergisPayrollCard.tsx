@@ -98,6 +98,7 @@ export default function FergisPayrollCard({ appointments }: FergisPayrollCardPro
 
   const configRate = getHourlyRate(config);
   const hasOddRate = done.some((r) => Math.abs(r.calc.hourlyRate - configRate) > 0.001);
+  const hasCorrectedRate = done.some((r) => r.calc.rateCorrected);
 
   const openConfig = () => {
     setDraft({
@@ -303,6 +304,11 @@ export default function FergisPayrollCard({ appointments }: FergisPayrollCardPro
                         {calc.hours.toFixed(2)} h × {money(calc.hourlyRate)}
                         {oddRate && ' ⚠'}
                       </span>
+                      {calc.rateCorrected && (
+                        <span className="block text-[10px] text-sky-700 font-bold">
+                          corregido (se ingresó {money(calc.enteredRate)})
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-1 text-right whitespace-nowrap text-emerald-700">
                       + {money(calc.commission)}
@@ -353,6 +359,12 @@ export default function FergisPayrollCard({ appointments }: FergisPayrollCardPro
           {pending.length > 0 && (
             <p className="text-[10px] text-outline mt-2">
               Los masajes en gris aún no están finalizados y no se suman al pago hasta completarse.
+            </p>
+          )}
+          {hasCorrectedRate && (
+            <p className="text-[10px] text-sky-800 mt-1">
+              ℹ Algunos masajes tenían el valor hora ya calculado por los minutos (ej. S/ 4.12 por 30 min). Se corrigió
+              a {money(configRate)} por hora: el sistema ya descuenta solo los minutos trabajados.
             </p>
           )}
           {hasOddRate && (

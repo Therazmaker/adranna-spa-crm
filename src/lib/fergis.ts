@@ -60,11 +60,28 @@ export function getHourlyRate(config: FergisConfig): number {
   return config.monthlyHours > 0 ? round2(config.monthlySalary / config.monthlyHours) : 0;
 }
 
+// Error común: escribir en "valor hora" el monto ya prorrateado por la duración
+// (ej. 30 min → S/ 4.12 en vez de S/ 8.24). El sistema ya prorratea por minutos,
+// así que si el valor guardado coincide con valor hora × fracción de hora, se corrige.
+export function normalizeHourlyRate(
+  stored: number,
+  durationMinutes: number,
+  standardRate: number
+): { rate: number; corrected: boolean } {
+  if (stored > 0 && standardRate > 0 && durationMinutes > 0 && durationMinutes !== 60) {
+    const prorated = round2((standardRate * durationMinutes) / 60);
+    if (Math.abs(stored - prorated) <= 0.01) return { rate: standardRate, corrected: true };
+  }
+  return { rate: stored, corrected: false };
+}
+
 export interface FergisMassageCalc {
   durationMinutes: number;
   price: number;
   percent: number;
   hourlyRate: number;
+  enteredRate: number; // valor hora tal como se guardó en la cita
+  rateCorrected: boolean; // true si se corrigió un valor hora ingresado ya prorrateado
   hours: number;
   deduction: number; // descuento del sueldo por las horas del masaje
   commission: number; // % del masaje a pagar
@@ -86,7 +103,12 @@ export function calcFergisMassage(apt: Appointment, config: FergisConfig): Fergi
   const price = getFergisMassagePrice(apt);
   const percent = Number(fm.percent ?? config.defaultPercent) || 0;
   // Valor hora congelado al agendar, para que un cambio de ajustes no altere sesiones pasadas
-  const hourlyRate = Number(fm.hourlyRate) || getHourlyRate(config);
+  const enteredRate = Number(fm.hourlyRate) || getHourlyRate(config);
+  const { rate: hourlyRate, corrected: rateCorrected } = normalizeHourlyRate(
+    enteredRate,
+    durationMinutes,
+    getHourlyRate(config)
+  );
   const hours = durationMinutes / 60;
   const deduction = round2(hours * hourlyRate);
   const commission = round2((price * percent) / 100);
@@ -95,6 +117,8 @@ export function calcFergisMassage(apt: Appointment, config: FergisConfig): Fergi
     price,
     percent,
     hourlyRate,
+    enteredRate,
+    rateCorrected,
     hours,
     deduction,
     commission,

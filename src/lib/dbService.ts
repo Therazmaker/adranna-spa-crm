@@ -687,7 +687,8 @@ export const dbService = {
       updates.customTag !== undefined ||
       updates.tagColor !== undefined ||
       'depositAmount' in updates ||
-      'fergisMassage' in updates
+      'fergisMassage' in updates ||
+      'tipAmount' in updates
     ) {
       const target = updatedLocal || (updates as Appointment);
       payload.notes = encodeAptNotes(target);
@@ -1493,6 +1494,11 @@ function encodeAptNotes(a: Partial<Appointment>): string | null {
     if (a.depositNotes) meta.depositNotes = a.depositNotes;
   }
   if (a.fergisMassage) meta.fergisMassage = a.fergisMassage;
+  // Propina voluntaria (se guarda también 0 para que una propina borrada no se vuelva a deducir de los pagos)
+  if (a.tipAmount !== undefined && a.tipAmount !== null) {
+    meta.tipAmount = Number(a.tipAmount) || 0;
+    if (a.tipPaymentMethod) meta.tipPaymentMethod = a.tipPaymentMethod;
+  }
   const hasMeta = Object.keys(meta).length > 0;
   if (!cleanNotes && !hasMeta) return null;
   return `${cleanNotes || ''}${hasMeta ? `${META_MARKER}${JSON.stringify(meta)}${META_END}` : ''}`;
@@ -1542,6 +1548,8 @@ function mapAppointment(a: any): Appointment {
     depositDate?: string;
     depositNotes?: string;
     fergisMassage?: Appointment['fergisMassage'];
+    tipAmount?: number;
+    tipPaymentMethod?: Appointment['tipPaymentMethod'];
   }>(a.notes);
 
   const rawDiscipline = a.discipline;
@@ -1555,6 +1563,18 @@ function mapAppointment(a: any): Appointment {
       ? Number(meta.servicePrice)
       : Math.max(0, rawPrice - prodTotal);
 
+  // Propina: la guardada; si no existe (citas cobradas antes de guardarla), se recupera de los pagos,
+  // que al cobrar incluyen precio + propina.
+  const payments = Array.isArray(meta.payments) && meta.payments.length > 0 ? meta.payments : undefined;
+  let tipAmount: number | undefined;
+  if (meta.tipAmount !== undefined) {
+    tipAmount = Number(meta.tipAmount) > 0 ? Number(meta.tipAmount) : undefined;
+  } else if (a.status === 'completado' && payments) {
+    const paid = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const inferred = Math.round((paid - rawPrice) * 100) / 100;
+    if (inferred > 0) tipAmount = inferred;
+  }
+
   return {
     id: a.id, clientId: a.client_id, clientName: a.client_name,
     clientPhone: a.client_phone || '', professionalName: a.professional_name,
@@ -1565,7 +1585,9 @@ function mapAppointment(a: any): Appointment {
     soldProducts: meta.soldProducts,
     productsTotal: meta.productsTotal,
     paymentMethod: meta.paymentMethod || 'efectivo',
-    payments: Array.isArray(meta.payments) && meta.payments.length > 0 ? meta.payments : undefined,
+    payments,
+    tipAmount,
+    tipPaymentMethod: tipAmount ? meta.tipPaymentMethod || meta.paymentMethod || 'efectivo' : undefined,
     blockColor: meta.blockColor,
     customTag: meta.customTag,
     tagColor: meta.tagColor,

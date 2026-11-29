@@ -7,7 +7,7 @@ import { dbService } from '@/lib/dbService';
 import { formatTime12, getTimeOptions12 } from '@/lib/timeUtils';
 import { getLocalDateStr } from '@/lib/dateUtils';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payments';
-import { getFergisConfig, getHourlyRate, isFergisName } from '@/lib/fergis';
+import { getFergisConfig, getHourlyRate, isFergisName, normalizeHourlyRate } from '@/lib/fergis';
 
 export const BLOCK_COLOR_PALETTE = [
   { id: '#7A4F3A', label: 'Terracota Spa' },
@@ -76,6 +76,7 @@ export default function NewAppointmentModal({
   const [fergisDuration, setFergisDuration] = useState<string>('');
   const [fergisPrice, setFergisPrice] = useState<string>('');
   const [fergisPercent, setFergisPercent] = useState<string>('40');
+  const [tip, setTip] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
 
   // Prellenar únicamente al abrir el modal o cambiar la cita que se edita
@@ -97,6 +98,7 @@ export default function NewAppointmentModal({
       setProfessional(editingAppointment.professionalName);
       setProfRole(editingAppointment.professionalRole || '');
       setPrice(editingAppointment.price ? String(editingAppointment.price) : '');
+      setTip(editingAppointment.tipAmount && editingAppointment.tipAmount > 0 ? String(editingAppointment.tipAmount) : '');
       setDuration(String(editingAppointment.durationMinutes || 45));
       setNotes(editingAppointment.notes || '');
       setBlockColor(editingAppointment.blockColor || BLOCK_COLOR_PALETTE[0].id);
@@ -114,7 +116,12 @@ export default function NewAppointmentModal({
         setDepositNotes('');
       }
       const fm = editingAppointment.fergisMassage;
-      setFergisRate(String(fm?.hourlyRate ?? getHourlyRate(getFergisConfig())));
+      {
+        const std = getHourlyRate(getFergisConfig());
+        const stored = Number(fm?.hourlyRate) || std;
+        const dur = Number(fm?.durationMinutes ?? editingAppointment.durationMinutes) || 0;
+        setFergisRate(String(normalizeHourlyRate(stored, dur, std).rate));
+      }
       setFergisDuration(fm?.durationMinutes !== undefined ? String(fm.durationMinutes) : '');
       setFergisPrice(fm?.price !== undefined ? String(fm.price) : '');
       setFergisPercent(String(fm?.percent ?? getFergisConfig().defaultPercent));
@@ -286,6 +293,15 @@ export default function NewAppointmentModal({
       depositDate: numDeposit > 0 ? (editingAppointment?.depositDate || date || todayStr()) : undefined,
       depositNotes: numDeposit > 0 ? depositNotes.trim() || undefined : undefined,
       fergisMassage,
+      ...(editingAppointment?.status === 'completado'
+        ? {
+            tipAmount: Number(tip) || 0,
+            tipPaymentMethod:
+              Number(tip) > 0
+                ? editingAppointment.tipPaymentMethod || editingAppointment.paymentMethod || 'efectivo'
+                : undefined,
+          }
+        : {}),
       blockColor,
       customTag: customTag.trim() || undefined,
       tagColor: customTag.trim() ? tagColor : undefined,
@@ -666,6 +682,25 @@ export default function NewAppointmentModal({
             </div>
           </div>
 
+          {/* Propina (solo en citas ya cobradas) */}
+          {editingAppointment?.status === 'completado' && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-on-surface-variant block">
+                🎁 Propina para la profesional (S/)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                value={tip}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setTip(e.target.value.replace(/[^0-9.]/g, '').replace(/^0+(?=\d)/, ''))}
+                className="w-full bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-semibold text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+          )}
+
           {/* 5. Fecha, Hora y Duración */}
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
@@ -878,6 +913,9 @@ export default function NewAppointmentModal({
                         onChange={(e) => setFergisRate(cleanNum(e.target.value))}
                         className="w-full bg-surface-container-lowest border border-surface-container-high rounded-xl p-2.5 text-xs font-bold text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
                       />
+                      <span className="text-[10px] text-outline block leading-tight">
+                        Por 1 hora completa. El sistema descuenta solo los minutos (30 min = media hora).
+                      </span>
                     </div>
                     <div className="space-y-1">
                       <label className="text-[11px] font-bold text-on-surface-variant block">
