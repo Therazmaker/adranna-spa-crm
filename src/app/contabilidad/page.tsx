@@ -1514,12 +1514,8 @@ export default function ContabilidadPage() {
         )}
       </section>
 
-      {/* Fergis: descuento de horas y comisión por masajes */}
-      <FergisPayrollCard
-        appointments={filteredApts}
-        periodLabel={periodLabels[period].label}
-        isMonthPeriod={period === 'month'}
-      />
+      {/* Fergis: resumen quincenal (sueldo, descuento de horas, comisión y propinas) */}
+      <FergisPayrollCard appointments={appointments} />
 
       {/* Registro de Egresos & Compras del Spa */}
       <section className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs space-y-4">

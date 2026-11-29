@@ -8,17 +8,17 @@ export const FERGIS_ROLE = 'Recepción / Masajista';
 
 export interface FergisConfig {
   monthlySalary: number; // S/ mensuales
-  hourlyRate: number; // valor hora que se descuenta (fijado a mano)
+  monthlyHours: number; // horas de trabajo al mes que cubre el sueldo (valor hora = sueldo ÷ horas)
   defaultPercent: number; // % del masaje que se le paga
 }
 
 export const DEFAULT_FERGIS_CONFIG: FergisConfig = {
   monthlySalary: 1500,
-  hourlyRate: 8.24,
+  monthlyHours: 182,
   defaultPercent: 40,
 };
 
-const CONFIG_KEY = 'adranna_fergis_config_v2';
+const CONFIG_KEY = 'adranna_fergis_config_v3';
 
 // La profesional asignada es Fergis
 export function isFergisName(name?: string): boolean {
@@ -33,7 +33,7 @@ export function getFergisConfig(): FergisConfig {
     const parsed = JSON.parse(raw) as Partial<FergisConfig>;
     return {
       monthlySalary: Number(parsed.monthlySalary) || DEFAULT_FERGIS_CONFIG.monthlySalary,
-      hourlyRate: Number(parsed.hourlyRate) || DEFAULT_FERGIS_CONFIG.hourlyRate,
+      monthlyHours: Number(parsed.monthlyHours) || DEFAULT_FERGIS_CONFIG.monthlyHours,
       defaultPercent:
         parsed.defaultPercent !== undefined && !Number.isNaN(Number(parsed.defaultPercent))
           ? Number(parsed.defaultPercent)
@@ -53,11 +53,12 @@ export function saveFergisConfig(config: FergisConfig): void {
   }
 }
 
-export function getHourlyRate(config: FergisConfig): number {
-  return Number(config.hourlyRate) || 0;
-}
-
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Valor hora = sueldo mensual ÷ horas de trabajo al mes (ej. 1500 ÷ 182 = 8.24)
+export function getHourlyRate(config: FergisConfig): number {
+  return config.monthlyHours > 0 ? round2(config.monthlySalary / config.monthlyHours) : 0;
+}
 
 export interface FergisMassageCalc {
   durationMinutes: number;
