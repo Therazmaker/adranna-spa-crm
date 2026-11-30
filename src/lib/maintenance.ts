@@ -13,12 +13,23 @@ export interface MaintenanceSettings {
   podologiaDays: number;
   /** Días de anticipación para mostrar a los que "están por tocar" */
   upcomingWindow: number;
+  /** Seguimiento post-servicio: desde/hasta cuántos días después de la atención */
+  followUpFromDay: number;
+  followUpToDay: number;
+  /** Mensaje de seguimiento escrito por el equipo, con variables {nombre} {servicio} {especialista} {cuando} */
+  followUpTemplate: string;
 }
+
+/** Vacío: el mensaje lo escribe el equipo (no hay texto prediseñado). */
+export const DEFAULT_FOLLOWUP_TEMPLATE = '';
 
 export const DEFAULT_MAINTENANCE_SETTINGS: MaintenanceSettings = {
   masajeDays: 15,
   podologiaDays: 20,
   upcomingWindow: 3,
+  followUpFromDay: 1,
+  followUpToDay: 3,
+  followUpTemplate: DEFAULT_FOLLOWUP_TEMPLATE,
 };
 
 const SETTINGS_KEY = 'adranna_maintenance_settings';
@@ -159,4 +170,104 @@ export function buildWhatsAppUrl(item: MaintenanceItem, message?: string): strin
   const num = toWhatsAppNumber(item.client.phone);
   const text = encodeURIComponent(message ?? buildMaintenanceMessage(item));
   return num ? `https://wa.me/${num}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+// ─── SEGUIMIENTO POST-SERVICIO ("¿Cómo te sentiste?") ────────────────────────
+
+export interface FollowUpItem {
+  key: string;
+  client: Client;
+  visitDate: string;
+  daysAgo: number;
+  disciplines: Discipline[];
+  services: string[];
+  professionals: string[];
+  sent: boolean;
+}
+
+function isAttended(apt: Appointment, today: string): boolean {
+  if (!apt.clientId || !apt.date || apt.status === 'cancelado') return false;
+  return apt.status === 'completado' || apt.date < today;
+}
+
+export function computeFollowUps(
+  clients: Client[],
+  appointments: Appointment[],
+  settings: MaintenanceSettings,
+  today: string = getLocalDateStr()
+): FollowUpItem[] {
+  const clientById = new Map(clients.map((c) => [c.id, c]));
+  const groups = new Map<string, Appointment[]>();
+  for (const apt of appointments) {
+    if (!isAttended(apt, today)) continue;
+    const daysAgo = daysBetween(apt.date, today);
+    if (daysAgo < settings.followUpFromDay || daysAgo > settings.followUpToDay) continue;
+    const key = `${apt.clientId}|${apt.date}`;
+    groups.set(key, [...(groups.get(key) || []), apt]);
+  }
+
+  const latestByClient = new Map<string, FollowUpItem>();
+  groups.forEach((apts, key) => {
+    const client = clientById.get(apts[0].clientId);
+    if (!client) return;
+    const uniq = <T,>(xs: T[]) => Array.from(new Set(xs.filter(Boolean)));
+    const item: FollowUpItem = {
+      key,
+      client,
+      visitDate: apts[0].date,
+      daysAgo: daysBetween(apts[0].date, today),
+      disciplines: uniq(apts.map(getAptDiscipline)),
+      services: uniq(apts.map((a) => (a.serviceName || '').trim())),
+      professionals: uniq(apts.map((a) => (a.professionalName || '').trim())),
+      sent: !!client.followUpSentFor && client.followUpSentFor >= apts[0].date,
+    };
+    // Solo la atención más reciente de cada cliente
+    const prev = latestByClient.get(client.id);
+    if (!prev || item.visitDate > prev.visitDate) latestByClient.set(client.id, item);
+  });
+
+  return Array.from(latestByClient.values()).sort((a, b) => a.daysAgo - b.daysAgo || a.client.name.localeCompare(b.client.name));
+}
+
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+export function describeWhen(visitDate: string, daysAgo: number): string {
+  if (daysAgo === 0) return 'de hoy';
+  if (daysAgo === 1) return 'de ayer';
+  if (daysAgo === 2) return 'de anteayer';
+  const [y, m, d] = visitDate.split('-').map(Number);
+  if (daysAgo < 7) return `del ${WEEKDAYS[new Date(y, m - 1, d).getDay()]}`;
+  return `del ${d}/${m}`;
+}
+
+function joinEs(xs: string[]): string {
+  if (xs.length <= 1) return xs[0] || '';
+  return `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+export function buildFollowUpMessage(item: FollowUpItem, template: string): string {
+  const firstName = (item.client.name || '').trim().split(/\s+/)[0] || '';
+  // Masaje: usa el nombre del masaje ("masaje relajante"). Podología: texto amable genérico,
+  // porque el nombre del servicio suele ser técnico (ej. "Onicocriptosis").
+  const parts: string[] = [];
+  if (item.disciplines.includes('masaje')) {
+    const massageNames = item.services.filter((s) => /masaj/i.test(s)).map((s) => s.toLowerCase());
+    parts.push(...(massageNames.length > 0 ? massageNames : ['masaje']));
+  }
+  if (item.disciplines.includes('podologia')) parts.push('atención de podología');
+  const servicio = joinEs(parts);
+  if (!template.trim()) return firstName ? `Hola ${firstName}, ` : 'Hola, ';
+  return template
+    .replace(/\{nombre\}/gi, firstName)
+    .replace(/\{nombre_completo\}/gi, (item.client.name || '').trim())
+    .replace(/\{servicio\}/gi, servicio)
+    .replace(/\{especialista\}/gi, joinEs(item.professionals.map((p) => p.split(/\s+/)[0])))
+    .replace(/\{cuando\}/gi, describeWhen(item.visitDate, item.daysAgo))
+    .replace(/\s+([?!.,])/g, '$1');
+}
+
+export function buildWhatsAppLink(phone: string, text: string): string {
+  const num = toWhatsAppNumber(phone);
+  const t = encodeURIComponent(text);
+  return num ? `https://wa.me/${num}?text=${t}` : `https://wa.me/?text=${t}`;
 }

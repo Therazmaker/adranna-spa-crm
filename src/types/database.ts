@@ -58,6 +58,8 @@ export interface Client {
   medicalAlertDescription?: string;
   // Último aviso de mantenimiento enviado por WhatsApp (YYYY-MM-DD) por disciplina
   maintenanceContacts?: Partial<Record<'podologia' | 'masaje', string>>;
+  // Fecha (YYYY-MM-DD) de la última atención a la que ya se le hizo seguimiento post-servicio
+  followUpSentFor?: string;
   createdAt: string;
 }
 

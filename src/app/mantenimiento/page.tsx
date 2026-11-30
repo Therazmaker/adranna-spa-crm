@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { dbService } from '@/lib/dbService';
 import { Appointment, Client } from '@/types/database';
 import { getLocalDateStr } from '@/lib/dateUtils';
+import FollowUpPanel from '@/components/FollowUpPanel';
 import {
   Discipline,
   MaintenanceItem,
@@ -13,6 +14,7 @@ import {
   DEFAULT_MAINTENANCE_SETTINGS,
   buildMaintenanceMessage,
   buildWhatsAppUrl,
+  computeFollowUps,
   computeMaintenance,
   loadMaintenanceSettings,
   saveMaintenanceSettings,
@@ -44,9 +46,12 @@ export default function MantenimientoPage() {
   const [discipline, setDiscipline] = useState<'all' | Discipline>('all');
   const [search, setSearch] = useState('');
   const [editingMsg, setEditingMsg] = useState<{ key: string; text: string } | null>(null);
+  const [mode, setMode] = useState<'seguimiento' | 'mantenimiento'>('seguimiento');
 
   useEffect(() => {
     setSettings(loadMaintenanceSettings());
+    const vista = new URLSearchParams(window.location.search).get('vista');
+    if (vista === 'mantenimiento' || vista === 'seguimiento') setMode(vista);
     let mounted = true;
     Promise.all([dbService.getClients(), dbService.getAppointments()]).then(([cls, apts]) => {
       if (!mounted) return;
@@ -63,6 +68,23 @@ export default function MantenimientoPage() {
     () => computeMaintenance(clients, appointments, settings),
     [clients, appointments, settings]
   );
+
+  const followUps = useMemo(
+    () => computeFollowUps(clients, appointments, settings),
+    [clients, appointments, settings]
+  );
+  const pendingFollowUps = followUps.filter((f) => !f.sent).length;
+  const dueMaintenance = items.filter((i) => i.status === 'vencido').length;
+
+  const changeSettings = (next: MaintenanceSettings) => {
+    setSettings(next);
+    saveMaintenanceSettings(next);
+  };
+
+  const patchClient = (id: string, patch: Partial<Client>) => {
+    setClients((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    dbService.updateClient(id, patch);
+  };
 
   const counts = useMemo(() => {
     const c: Record<MaintenanceStatus, number> = { vencido: 0, proximo: 0, contactado: 0 };
@@ -99,28 +121,76 @@ export default function MantenimientoPage() {
     setContacted(item, getLocalDateStr());
   };
 
-  const updateSetting = (field: keyof MaintenanceSettings, value: number) => {
-    const next = { ...settings, [field]: Math.max(1, Math.min(365, value || 1)) };
-    setSettings(next);
-    saveMaintenanceSettings(next);
+  const updateSetting = (field: 'masajeDays' | 'podologiaDays' | 'upcomingWindow', value: number) => {
+    changeSettings({ ...settings, [field]: Math.max(1, Math.min(365, value || 1)) });
   };
 
   return (
     <div className="flex flex-col w-full pb-8 space-y-4">
-      <div className="pt-2 flex items-start justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-2xl font-bold text-primary tracking-tight">Mantenimiento</h1>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            Clientes a los que ya les toca su sesión. Envía el WhatsApp y quedan marcados como contactados.
-          </p>
-        </div>
+      <div className="pt-2">
+        <h1 className="font-serif text-2xl font-bold text-primary tracking-tight">Avisos a clientes</h1>
+        <p className="text-xs text-on-surface-variant mt-0.5">
+          Tu lista del día: pregunta cómo se sienten y recuérdales su mantenimiento por WhatsApp.
+        </p>
+      </div>
+
+      {/* Selector de sección */}
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-surface-container border border-surface-container-high/60">
+        {(
+          [
+            ['seguimiento', '¿Cómo te sentiste?', 'favorite', pendingFollowUps],
+            ['mantenimiento', 'Mantenimiento', 'event_repeat', dueMaintenance],
+          ] as const
+        ).map(([id, label, icon, count]) => {
+          const active = mode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMode(id)}
+              className={`relative flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                active ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-primary'
+              }`}
+            >
+              <span className={`material-symbols-outlined text-[18px] ${active ? 'fill-1' : ''}`}>{icon}</span>
+              <span className="truncate">{label}</span>
+              {!isLoading && count > 0 && (
+                <span
+                  className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center text-white ${
+                    id === 'seguimiento' ? 'bg-pink-500' : 'bg-rose-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {mode === 'seguimiento' ? (
+        <FollowUpPanel
+          items={followUps}
+          isLoading={isLoading}
+          settings={settings}
+          onSettingsChange={changeSettings}
+          onMarkSent={(item, sent) =>
+            patchClient(item.client.id, { followUpSentFor: sent ? item.visitDate : '' })
+          }
+        />
+      ) : (
+      <>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-on-surface-variant">
+          Masaje cada {settings.masajeDays} días · Podología cada {settings.podologiaDays} días
+        </p>
         <button
           type="button"
           onClick={() => setShowSettings((v) => !v)}
           className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl border border-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors"
         >
           <span className="material-symbols-outlined text-[18px]">tune</span>
-          <span className="hidden sm:inline">Reglas</span>
+          Reglas
         </button>
       </div>
 
@@ -133,7 +203,7 @@ export default function MantenimientoPage() {
                 ['masajeDays', 'Masaje: cada (días)'],
                 ['podologiaDays', 'Podología: cada (días)'],
                 ['upcomingWindow', 'Avisar con anticipación (días)'],
-              ] as [keyof MaintenanceSettings, string][]
+              ] as ['masajeDays' | 'podologiaDays' | 'upcomingWindow', string][]
             ).map(([field, label]) => (
               <label key={field} className="flex flex-col gap-1 text-xs font-semibold text-on-surface-variant">
                 {label}
@@ -334,6 +404,8 @@ export default function MantenimientoPage() {
           })
         )}
       </section>
+      </>
+      )}
     </div>
   );
 }
