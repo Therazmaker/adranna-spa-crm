@@ -10,6 +10,7 @@ import FinalizeSessionModal from '@/components/FinalizeSessionModal';
 import { formatTime12 } from '@/lib/timeUtils';
 import { getAptPayments, getPaymentOption, isMixedPayment } from '@/lib/payments';
 import { useAuth } from '@/context/AuthContext';
+import { computeMaintenance, loadMaintenanceSettings } from '@/lib/maintenance';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -165,6 +166,12 @@ export default function DashboardPage() {
   });
   const todayCapitalized = today.charAt(0).toUpperCase() + today.slice(1);
 
+  const maintenanceDue = isLoading
+    ? []
+    : computeMaintenance(clients, appointments, loadMaintenanceSettings()).filter((i) => i.status === 'vencido');
+  const dueMasaje = maintenanceDue.filter((i) => i.discipline === 'masaje').length;
+  const duePodologia = maintenanceDue.length - dueMasaje;
+
   return (
     <div className="flex flex-col w-full gap-space-md pb-8">
       {/* Saludo Personalizado */}
@@ -200,6 +207,25 @@ export default function DashboardPage() {
           </p>
         </div>
       </section>
+
+      {/* Alerta de mantenimiento */}
+      {maintenanceDue.length > 0 && (
+        <Link
+          href="/mantenimiento"
+          className="flex items-center gap-3 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 shadow-xs hover:bg-rose-100 transition-colors"
+        >
+          <span className="material-symbols-outlined text-[26px] text-rose-700">notifications_active</span>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-rose-900">
+              {maintenanceDue.length} cliente{maintenanceDue.length !== 1 ? 's' : ''} les toca su mantenimiento
+            </p>
+            <p className="text-xs text-rose-800/80">
+              {dueMasaje} de masaje · {duePodologia} de podología — toca para enviarles WhatsApp
+            </p>
+          </div>
+          <span className="material-symbols-outlined text-rose-700">chevron_right</span>
+        </Link>
+      )}
 
       {/* Acciones Rápidas */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

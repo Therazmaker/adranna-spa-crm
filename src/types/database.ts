@@ -56,6 +56,8 @@ export interface Client {
   notes?: string;
   hasMedicalAlert?: boolean;
   medicalAlertDescription?: string;
+  // Último aviso de mantenimiento enviado por WhatsApp (YYYY-MM-DD) por disciplina
+  maintenanceContacts?: Partial<Record<'podologia' | 'masaje', string>>;
   createdAt: string;
 }
 
