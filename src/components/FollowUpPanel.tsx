@@ -41,7 +41,7 @@ function whenLabel(item: FollowUpItem): string {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
-function WhatsAppBubble({ text, sent }: { text: string; sent?: boolean }) {
+export function WhatsAppBubble({ text, sent }: { text: string; sent?: boolean }) {
   return (
     <div className="relative ml-2 max-w-full">
       <span

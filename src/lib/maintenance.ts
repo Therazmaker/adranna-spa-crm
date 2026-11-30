@@ -18,6 +18,9 @@ export interface MaintenanceSettings {
   followUpToDay: number;
   /** Mensaje de seguimiento escrito por el equipo, con variables {nombre} {servicio} {especialista} {cuando} */
   followUpTemplate: string;
+  /** Mensajes de mantenimiento escritos por el equipo */
+  masajeTemplate: string;
+  podologiaTemplate: string;
 }
 
 /** Vacío: el mensaje lo escribe el equipo (no hay texto prediseñado). */
@@ -30,6 +33,8 @@ export const DEFAULT_MAINTENANCE_SETTINGS: MaintenanceSettings = {
   followUpFromDay: 1,
   followUpToDay: 3,
   followUpTemplate: DEFAULT_FOLLOWUP_TEMPLATE,
+  masajeTemplate: '',
+  podologiaTemplate: '',
 };
 
 const SETTINGS_KEY = 'adranna_maintenance_settings';
@@ -158,18 +163,27 @@ export function toWhatsAppNumber(phone: string): string {
   return digits;
 }
 
-export function buildMaintenanceMessage(item: MaintenanceItem): string {
-  const firstName = (item.client.name || '').trim().split(/\s+/)[0] || '';
-  if (item.discipline === 'masaje') {
-    return `Hola ${firstName} 🌿, te saludamos de Adranna Spa. Ya pasaron ${item.daysSince} días desde tu último masaje y es un buen momento para tu sesión de mantenimiento, así mantenemos tu cuerpo libre de tensiones. ¿Te gustaría que te reservemos un espacio esta semana?`;
-  }
-  return `Hola ${firstName} 🌿, te saludamos de Adranna Spa. Ya pasaron ${item.daysSince} días desde tu última atención de podología y te toca tu control de mantenimiento para mantener tus pies sanos. ¿Te gustaría que te reservemos una cita esta semana?`;
+/**
+ * Mensaje de mantenimiento escrito por el equipo (uno para masaje y otro para podología).
+ * Variables: {nombre} {nombre_completo} {dias} {servicio} {especialista} {fecha}
+ * Sin mensaje guardado, solo se deja el saludo con el nombre para que lo escriban.
+ */
+export function buildMaintenanceMessage(item: MaintenanceItem, template: string): string {
+  const fullName = (item.client.name || '').trim();
+  const firstName = fullName.split(/\s+/)[0] || '';
+  if (!template.trim()) return firstName ? `Hola ${firstName}, ` : 'Hola, ';
+  const [, m, d] = item.lastDate.split('-').map(Number);
+  return template
+    .replace(/\{nombre\}/gi, firstName)
+    .replace(/\{nombre_completo\}/gi, fullName)
+    .replace(/\{dias\}/gi, String(item.daysSince))
+    .replace(/\{servicio\}/gi, (item.lastService || '').toLowerCase())
+    .replace(/\{especialista\}/gi, (item.lastProfessional || '').split(/\s+/)[0] || '')
+    .replace(/\{fecha\}/gi, `${d}/${m}`);
 }
 
-export function buildWhatsAppUrl(item: MaintenanceItem, message?: string): string {
-  const num = toWhatsAppNumber(item.client.phone);
-  const text = encodeURIComponent(message ?? buildMaintenanceMessage(item));
-  return num ? `https://wa.me/${num}?text=${text}` : `https://wa.me/?text=${text}`;
+export function getMaintenanceTemplate(settings: MaintenanceSettings, discipline: Discipline): string {
+  return discipline === 'masaje' ? settings.masajeTemplate : settings.podologiaTemplate;
 }
 
 // ─── SEGUIMIENTO POST-SERVICIO ("¿Cómo te sentiste?") ────────────────────────

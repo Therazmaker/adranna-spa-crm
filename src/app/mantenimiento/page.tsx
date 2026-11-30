@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { dbService } from '@/lib/dbService';
 import { Appointment, Client } from '@/types/database';
 import { getLocalDateStr } from '@/lib/dateUtils';
-import FollowUpPanel from '@/components/FollowUpPanel';
+import FollowUpPanel, { WhatsAppBubble } from '@/components/FollowUpPanel';
 import {
   Discipline,
   MaintenanceItem,
@@ -13,7 +13,8 @@ import {
   MaintenanceStatus,
   DEFAULT_MAINTENANCE_SETTINGS,
   buildMaintenanceMessage,
-  buildWhatsAppUrl,
+  buildWhatsAppLink,
+  getMaintenanceTemplate,
   computeFollowUps,
   computeMaintenance,
   loadMaintenanceSettings,
@@ -31,6 +32,13 @@ const TABS: { id: MaintenanceStatus; label: string; icon: string }[] = [
   { id: 'contactado', label: 'Contactados', icon: 'mark_chat_read' },
 ];
 
+const MAINT_VARIABLES: { token: string; label: string }[] = [
+  { token: '{nombre}', label: 'Nombre' },
+  { token: '{dias}', label: 'Días desde su última vez' },
+  { token: '{servicio}', label: 'Último servicio' },
+  { token: '{especialista}', label: 'Especialista' },
+];
+
 function formatDate(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
@@ -45,7 +53,8 @@ export default function MantenimientoPage() {
   const [tab, setTab] = useState<MaintenanceStatus>('vencido');
   const [discipline, setDiscipline] = useState<'all' | Discipline>('all');
   const [search, setSearch] = useState('');
-  const [editingMsg, setEditingMsg] = useState<{ key: string; text: string } | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [mode, setMode] = useState<'seguimiento' | 'mantenimiento'>('seguimiento');
 
   useEffect(() => {
@@ -114,10 +123,38 @@ export default function MantenimientoPage() {
     await dbService.updateClient(item.client.id, { maintenanceContacts: nextContacts });
   };
 
+  const hasTemplate = (d: Discipline) => getMaintenanceTemplate(settings, d).trim() !== '';
+
+  const messageFor = (item: MaintenanceItem) =>
+    drafts[item.key] ?? buildMaintenanceMessage(item, getMaintenanceTemplate(settings, item.discipline));
+
+  const isEmptyMessage = (item: MaintenanceItem) => {
+    const t = messageFor(item).trim();
+    return t === '' || t === buildMaintenanceMessage(item, '').trim();
+  };
+
+  // Guarda lo escrito para este cliente como mensaje de todos los de su disciplina ({nombre} en lugar del nombre)
+  const saveAsTemplate = (item: MaintenanceItem) => {
+    const firstName = (item.client.name || '').trim().split(/\s+/)[0];
+    let text = messageFor(item);
+    if (firstName) text = text.split(firstName).join('{nombre}');
+    // "22 días" → "{dias} días", para que cada cliente reciba sus propios días
+    text = text.replace(new RegExp(`\\b${item.daysSince}(\\s+d[ií]as)`, 'g'), '{dias}$1');
+    changeSettings({
+      ...settings,
+      [item.discipline === 'masaje' ? 'masajeTemplate' : 'podologiaTemplate']: text,
+    });
+    setDrafts((d) => {
+      const next = { ...d };
+      delete next[item.key];
+      return next;
+    });
+    setEditingKey(null);
+  };
+
   const handleSend = (item: MaintenanceItem) => {
-    const msg = editingMsg?.key === item.key ? editingMsg.text : undefined;
-    window.open(buildWhatsAppUrl(item, msg), '_blank', 'noopener,noreferrer');
-    setEditingMsg(null);
+    window.open(buildWhatsAppLink(item.client.phone, messageFor(item)), '_blank', 'noopener,noreferrer');
+    setEditingKey(null);
     setContacted(item, getLocalDateStr());
   };
 
@@ -190,9 +227,16 @@ export default function MantenimientoPage() {
           className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl border border-surface-container-high text-xs font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors"
         >
           <span className="material-symbols-outlined text-[18px]">tune</span>
-          Reglas
+          Reglas y mensajes
         </button>
       </div>
+
+      {(!hasTemplate('masaje') || !hasTemplate('podologia')) && !showSettings && (
+        <p className="text-[11px] text-on-surface-variant bg-surface-container-low border border-surface-container-high/60 rounded-xl px-3 py-2">
+          ✍️ Escribe tu mensaje en cada tarjeta, o guárdalo una vez en <b>Reglas y mensajes</b> y el sistema le
+          pone el nombre a cada cliente.
+        </p>
+      )}
 
       {showSettings && (
         <section className="bg-surface-container-lowest p-4 rounded-2xl border border-surface-container-high/60 shadow-xs space-y-3">
@@ -220,8 +264,49 @@ export default function MantenimientoPage() {
           </div>
           <p className="text-[11px] text-outline">
             Se cuenta desde la última cita atendida de cada disciplina. Si el cliente ya tiene una cita
-            agendada de esa disciplina (hoy o futura), no aparece. Estas reglas se guardan en este dispositivo.
+            agendada de esa disciplina (hoy o futura), no aparece.
           </p>
+
+          <div className="pt-2 border-t border-surface-container-high/60 space-y-3">
+            <div>
+              <h3 className="font-serif text-base font-bold text-primary">Tus mensajes de mantenimiento</h3>
+              <p className="text-[11px] text-outline mt-0.5">
+                Escríbelos como siempre los mandas. Toca una etiqueta para poner el dato de cada cliente
+                (por ejemplo, su nombre). Igual podrás cambiarlo antes de enviar.
+              </p>
+            </div>
+            {(['masaje', 'podologia'] as const).map((disc) => {
+              const field = disc === 'masaje' ? 'masajeTemplate' : 'podologiaTemplate';
+              return (
+                <div key={disc} className="space-y-1.5">
+                  <p className="text-xs font-bold text-on-surface-variant flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[16px]">{DISCIPLINE_LABEL[disc].icon}</span>
+                    {DISCIPLINE_LABEL[disc].label}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MAINT_VARIABLES.map((v) => (
+                      <button
+                        key={v.token}
+                        type="button"
+                        onClick={() => changeSettings({ ...settings, [field]: `${settings[field]} ${v.token}`.trimStart() })}
+                        className="px-2.5 py-1 rounded-full bg-primary/5 border border-primary/20 text-[11px] font-bold text-primary hover:bg-primary/10"
+                      >
+                        + {v.label}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={settings[field]}
+                    placeholder={`Escribe aquí tu mensaje de ${DISCIPLINE_LABEL[disc].label.toLowerCase()}… Ej.: Hola {nombre}, ya pasaron {dias} días…`}
+                    onChange={(e) => changeSettings({ ...settings, [field]: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-surface-container-high bg-surface text-sm focus:outline-none focus:border-primary"
+                  />
+                </div>
+              );
+            })}
+            <p className="text-[11px] text-outline">Las reglas y los mensajes se guardan en este dispositivo.</p>
+          </div>
         </section>
       )}
 
@@ -303,7 +388,8 @@ export default function MantenimientoPage() {
         ) : (
           visible.map((item) => {
             const d = DISCIPLINE_LABEL[item.discipline];
-            const isEditing = editingMsg?.key === item.key;
+            const isEditing = editingKey === item.key || (!hasTemplate(item.discipline) && item.status !== 'contactado');
+            const empty = isEmptyMessage(item);
             return (
               <article
                 key={item.key}
@@ -350,34 +436,54 @@ export default function MantenimientoPage() {
                   </div>
                 </div>
 
-                {isEditing && (
-                  <textarea
-                    value={editingMsg.text}
-                    onChange={(e) => setEditingMsg({ key: item.key, text: e.target.value })}
-                    rows={4}
-                    className="w-full px-3 py-2 rounded-xl border border-surface-container-high bg-surface text-sm focus:outline-none focus:border-primary"
-                  />
-                )}
+                <div className="rounded-xl p-2.5 bg-[#EFEAE2]">
+                  {isEditing ? (
+                    <div className="space-y-1.5">
+                      <textarea
+                        autoFocus={editingKey === item.key}
+                        value={messageFor(item)}
+                        placeholder={`Escribe tu mensaje para ${item.client.name.split(' ')[0]}…`}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [item.key]: e.target.value }))}
+                        rows={4}
+                        className="w-full px-3 py-2 rounded-xl border border-[#D9FDD3] bg-white text-[13px] focus:outline-none focus:border-emerald-400"
+                      />
+                      {!hasTemplate(item.discipline) && !empty && (
+                        <button
+                          type="button"
+                          onClick={() => saveAsTemplate(item)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#008069] hover:underline"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">bookmark_add</span>
+                          Usar este mensaje para todos los de {d.label.toLowerCase()} (con el nombre de cada uno)
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <WhatsAppBubble text={messageFor(item)} sent={item.status === 'contactado'} />
+                  )}
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => handleSend(item)}
-                    className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#25D366] text-white text-xs font-bold hover:brightness-95 transition-all flex items-center justify-center gap-1.5 shadow-xs"
+                    disabled={empty}
+                    title={empty ? 'Primero escribe tu mensaje' : 'Abre WhatsApp con el mensaje listo para que lo envíes'}
+                    className="disabled:opacity-50 disabled:cursor-not-allowed flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#25D366] text-white text-xs font-bold hover:brightness-95 transition-all flex items-center justify-center gap-1.5 shadow-xs"
                   >
                     <span className="material-symbols-outlined text-[16px]">send</span>
                     {item.status === 'contactado' ? 'Reenviar WhatsApp' : 'Enviar WhatsApp'}
                   </button>
+                  {(hasTemplate(item.discipline) || item.status === 'contactado') && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditingMsg(isEditing ? null : { key: item.key, text: buildMaintenanceMessage(item) })
-                    }
+                    onClick={() => setEditingKey(isEditing ? null : item.key)}
                     className="px-3 py-2 rounded-xl border border-surface-container-high text-xs font-semibold text-on-surface-variant hover:bg-surface-container transition-colors flex items-center gap-1"
                   >
                     <span className="material-symbols-outlined text-[16px]">edit</span>
-                    {isEditing ? 'Cerrar' : 'Editar mensaje'}
+                    {isEditing ? 'Listo' : 'Editar mensaje'}
                   </button>
+                  )}
                   {item.status === 'contactado' ? (
                     <button
                       type="button"
