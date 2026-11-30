@@ -165,7 +165,7 @@ export default function MantenimientoPage() {
   return (
     <div className="flex flex-col w-full pb-8 space-y-4">
       <div className="pt-2">
-        <h1 className="font-serif text-2xl font-bold text-primary tracking-tight">Avisos a clientes</h1>
+        <h1 className="font-serif text-2xl font-bold text-primary tracking-tight">Seguimiento</h1>
         <p className="text-xs text-on-surface-variant mt-0.5">
           Tu lista del día: pregunta cómo se sienten y recuérdales su mantenimiento por WhatsApp.
         </p>

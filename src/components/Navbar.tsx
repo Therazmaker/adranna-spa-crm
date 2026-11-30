@@ -125,7 +125,7 @@ export default function Navbar({ title, showBack = false }: NavbarProps) {
               Clientes
             </Link>
             <Link href="/mantenimiento" className="px-3 py-1.5 rounded-xl text-xs font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors">
-              Mantenimiento
+              Seguimiento
             </Link>
             <Link href="/servicios" className="px-3 py-1.5 rounded-xl text-xs font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors">
               Servicios

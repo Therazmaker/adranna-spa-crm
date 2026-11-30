@@ -13,7 +13,7 @@ export default function BottomNav() {
     { label: 'Inicio', path: '/', icon: 'spa' },
     { label: 'Agenda', path: '/agenda', icon: 'calendar_today' },
     { label: 'Clientes', path: '/clientes', icon: 'group' },
-    { label: 'Avisos', path: '/mantenimiento', icon: 'notifications_active' },
+    { label: 'Seguimiento', path: '/mantenimiento', icon: 'notifications_active' },
     { label: 'Servicios', path: '/servicios', icon: 'medical_services' },
     { label: 'Inventario', path: '/inventario', icon: 'inventory_2' },
     { label: 'Equipo', path: '/equipo', icon: 'badge' },
