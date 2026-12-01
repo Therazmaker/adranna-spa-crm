@@ -10,6 +10,7 @@ import { exportCashReconciliationExcel } from '@/lib/excelExport';
 import { getLocalDateStr, getStartOfWeekLocal, getStartOfMonthLocal, getQuincenaRangeLocal } from '@/lib/dateUtils';
 import { formatTime12 } from '@/lib/timeUtils';
 import FergisPayrollCard from '@/components/FergisPayrollCard';
+import ProductSalesModal from '@/components/ProductSalesModal';
 
 const EXPENSE_CATEGORIES = [
   { label: 'Insumos Clínicos & Descartables', value: 'insumos' },
@@ -63,6 +64,7 @@ export default function ContabilidadPage() {
   const [selectedSpecialist, setSelectedSpecialist] = useState<string>('todos');
   const [clientSearchFilter, setClientSearchFilter] = useState<string>('');
   const [expandedSpecialist, setExpandedSpecialist] = useState<string | null>(null);
+  const [showProductSales, setShowProductSales] = useState(false);
 
   // Estado del Cuadre / Arqueo de Caja
   const [openingCash, setOpeningCash] = useState<number>(100);
@@ -1029,8 +1031,13 @@ export default function ContabilidadPage() {
             </button>
           </div>
 
-          {/* Tarjeta Productos Vendidos */}
-          <div className="p-4 rounded-2xl bg-surface-container-low border border-surface-container-high flex flex-col justify-between gap-3">
+          {/* Tarjeta Productos Vendidos (al tocarla se abre el detalle de ventas) */}
+          <button
+            type="button"
+            onClick={() => setShowProductSales(true)}
+            title="Ver el detalle de cada venta de productos"
+            className="text-left p-4 rounded-2xl bg-surface-container-low border border-surface-container-high flex flex-col justify-between gap-3 hover:border-emerald-700/30 hover:bg-emerald-50/40 active:scale-[0.99] transition-all"
+          >
             <div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1058,10 +1065,11 @@ export default function ContabilidadPage() {
               </div>
             </div>
 
-            <div className="text-[11px] text-outline italic text-center py-1">
-              Descontados de stock de inventario
+            <div className="text-[11px] text-outline text-center py-1 flex items-center justify-center gap-0.5">
+              Ver detalle de ventas
+              <span className="material-symbols-outlined text-[14px]">chevron_right</span>
             </div>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -1708,6 +1716,13 @@ export default function ContabilidadPage() {
             </form>
           </div>
         </div>
+      )}
+      {showProductSales && (
+        <ProductSalesModal
+          appointments={filteredApts}
+          periodLabel={periodLabels[period].label}
+          onClose={() => setShowProductSales(false)}
+        />
       )}
     </div>
   );
