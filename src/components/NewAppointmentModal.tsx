@@ -7,7 +7,7 @@ import { dbService } from '@/lib/dbService';
 import { formatTime12, getTimeOptions12 } from '@/lib/timeUtils';
 import { getLocalDateStr } from '@/lib/dateUtils';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payments';
-import { getFergisConfig, getHourlyRate, isFergisName, normalizeHourlyRate } from '@/lib/fergis';
+import { FERGIS_COMMISSIONS_ENABLED, getFergisConfig, getHourlyRate, isFergisName, normalizeHourlyRate } from '@/lib/fergis';
 
 export const BLOCK_COLOR_PALETTE = [
   { id: '#7A4F3A', label: 'Terracota Spa' },
@@ -219,7 +219,8 @@ export default function NewAppointmentModal({
 
   if (!isOpen) return null;
 
-  const isFergis = isFergisName(professional);
+  // Con las comisiones de Fergis desactivadas no se muestra su sección
+  const isFergis = FERGIS_COMMISSIONS_ENABLED && isFergisName(professional);
 
   const filteredClients = clients.filter((c) => {
     const q = clientSearchQuery.trim().toLowerCase();
@@ -271,7 +272,9 @@ export default function NewAppointmentModal({
           percent: Number(fergisPercent) || 0,
           hourlyRate: Number(fergisRate) || getHourlyRate(getFergisConfig()),
         }
-      : undefined;
+      : FERGIS_COMMISSIONS_ENABLED
+        ? undefined
+        : editingAppointment?.fergisMassage; // desactivado: se conserva lo que ya tenía la cita
 
     const base = {
       clientId: client.id,

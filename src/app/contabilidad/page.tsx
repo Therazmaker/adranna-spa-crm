@@ -10,6 +10,7 @@ import { exportCashReconciliationExcel } from '@/lib/excelExport';
 import { getLocalDateStr, getStartOfWeekLocal, getStartOfMonthLocal, getQuincenaRangeLocal } from '@/lib/dateUtils';
 import { formatTime12 } from '@/lib/timeUtils';
 import FergisPayrollCard from '@/components/FergisPayrollCard';
+import { FERGIS_COMMISSIONS_ENABLED } from '@/lib/fergis';
 import ProductSalesModal from '@/components/ProductSalesModal';
 
 const EXPENSE_CATEGORIES = [
@@ -1522,8 +1523,9 @@ export default function ContabilidadPage() {
         )}
       </section>
 
-      {/* Fergis: resumen quincenal (sueldo, descuento de horas, comisión y propinas) */}
-      <FergisPayrollCard appointments={appointments} />
+      {/* Fergis: resumen quincenal (sueldo, descuento de horas, comisión y propinas).
+          Oculto mientras FERGIS_COMMISSIONS_ENABLED sea false. */}
+      {FERGIS_COMMISSIONS_ENABLED && <FergisPayrollCard appointments={appointments} />}
 
       {/* Registro de Egresos & Compras del Spa */}
       <section className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs space-y-4">
