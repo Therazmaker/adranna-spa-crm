@@ -3,6 +3,11 @@ import { Appointment } from '@/types/database';
 // Fergis trabaja como recepcionista con sueldo fijo. Cuando hace un masaje:
 //  - se le descuenta del sueldo el tiempo del masaje (valor hora proporcional al sueldo)
 //  - se le paga un porcentaje del precio del masaje
+// Interruptor del tema de comisiones de Fergis (descuento de horas, comisión y resumen quincenal).
+// Desactivado: se oculta en Agenda y en Caja. Los datos ya guardados no se borran;
+// para volver a mostrarlo basta con poner true.
+export const FERGIS_COMMISSIONS_ENABLED = false;
+
 export const FERGIS_NAME = 'Fergis';
 export const FERGIS_ROLE = 'Recepción / Masajista';
 
