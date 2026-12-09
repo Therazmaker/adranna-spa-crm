@@ -1309,6 +1309,25 @@ export const dbService = {
           writeLocal('adranna_inventory', mapped);
           return mapped;
         }
+        // Migración: tabla vacía en Supabase pero localStorage tiene productos → encolar para subir
+        if (!error && data && data.length === 0 && cached.length > 0) {
+          for (const prod of cached) {
+            enqueueSync({
+              table: 'inventory_products',
+              action: 'insert',
+              recordId: prod.id,
+              payload: {
+                id: prod.id,
+                name: prod.name,
+                presentation: prod.presentation || 'Unidad',
+                price: prod.price,
+                stock: prod.stock ?? null,
+                category: prod.category || 'General',
+              },
+              label: `Producto: ${prod.name}`,
+            });
+          }
+        }
       } catch {
         // fallback a caché local
       }
@@ -1345,7 +1364,7 @@ export const dbService = {
       } else {
         try {
           const { error } = await supabase.from('inventory_products').insert(row);
-          if (error && error.message?.toLowerCase().includes('fetch')) {
+          if (error) {
             enqueueSync({
               table: 'inventory_products',
               action: 'insert',
@@ -1392,7 +1411,16 @@ export const dbService = {
         });
       } else {
         try {
-          await supabase.from('inventory_products').update(payload).eq('id', id);
+          const { error } = await supabase.from('inventory_products').update(payload).eq('id', id);
+          if (error) {
+            enqueueSync({
+              table: 'inventory_products',
+              action: 'update',
+              recordId: id,
+              payload,
+              label: `Editar producto: ${updates.name || ''}`,
+            });
+          }
         } catch {
           enqueueSync({
             table: 'inventory_products',
@@ -1425,7 +1453,15 @@ export const dbService = {
         });
       } else {
         try {
-          await supabase.from('inventory_products').delete().eq('id', id);
+          const { error } = await supabase.from('inventory_products').delete().eq('id', id);
+          if (error) {
+            enqueueSync({
+              table: 'inventory_products',
+              action: 'delete',
+              recordId: id,
+              label: 'Eliminar producto',
+            });
+          }
         } catch {
           enqueueSync({
             table: 'inventory_products',
