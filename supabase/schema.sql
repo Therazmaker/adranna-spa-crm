@@ -131,7 +131,18 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 8. TABLA DE AUDITORÍA
+-- 8. TABLA DE INVENTARIO DE PRODUCTOS
+CREATE TABLE IF NOT EXISTS public.inventory_products (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  presentation TEXT NOT NULL DEFAULT 'Unidad',
+  price NUMERIC(10,2) NOT NULL DEFAULT 0,
+  stock INTEGER,
+  category TEXT DEFAULT 'General',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 9. TABLA DE AUDITORÍA
 CREATE TABLE IF NOT EXISTS public.audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID,
@@ -153,6 +164,7 @@ ALTER TABLE public.massage_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.professionals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inventory_products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Acceso total clients" ON public.clients;
@@ -175,6 +187,9 @@ CREATE POLICY "Acceso total professionals" ON public.professionals FOR ALL USING
 
 DROP POLICY IF EXISTS "Acceso total expenses" ON public.expenses;
 CREATE POLICY "Acceso total expenses" ON public.expenses FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Acceso total inventory" ON public.inventory_products;
+CREATE POLICY "Acceso total inventory" ON public.inventory_products FOR ALL USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Acceso total audit_logs" ON public.audit_logs;
 CREATE POLICY "Acceso total audit_logs" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
