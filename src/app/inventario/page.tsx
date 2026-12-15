@@ -38,6 +38,7 @@ export default function InventarioPage() {
   // --- Estado: Ventas ---
   const [sales, setSales] = useState<ProductSale[]>([]);
   const [salesLoading, setSalesLoading] = useState(false);
+  const [salesLoaded, setSalesLoaded] = useState(false);
   const [salesView, setSalesView] = useState<'ventas' | 'productos'>('ventas');
   const [salesSearch, setSalesSearch] = useState('');
 
@@ -49,14 +50,15 @@ export default function InventarioPage() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'ventas' && sales.length === 0 && !salesLoading) {
+    if (activeTab === 'ventas' && !salesLoaded && !salesLoading) {
       setSalesLoading(true);
       dbService.getProductSales().then((data) => {
         setSales(data);
         setSalesLoading(false);
+        setSalesLoaded(true);
       });
     }
-  }, [activeTab, sales.length, salesLoading]);
+  }, [activeTab, salesLoaded, salesLoading]);
 
   const openCreate = () => {
     setEditingProduct(null);

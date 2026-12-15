@@ -139,7 +139,8 @@ CREATE TABLE IF NOT EXISTS public.inventory_products (
   price NUMERIC(10,2) NOT NULL DEFAULT 0,
   stock INTEGER,
   category TEXT DEFAULT 'General',
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (name, presentation)
 );
 
 -- 9. TABLA DE VENTAS DE PRODUCTOS
@@ -156,7 +157,8 @@ CREATE TABLE IF NOT EXISTS public.product_sales (
   unit_price NUMERIC(10,2) NOT NULL DEFAULT 0,
   subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL DEFAULT 'efectivo',
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (appointment_id, product_name, presentation)
 );
 
 -- 10. TABLA DE AUDITORÍA

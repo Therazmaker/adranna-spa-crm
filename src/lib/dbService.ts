@@ -127,6 +127,7 @@ function enqueueSync(item: Omit<PendingSyncItem, 'id' | 'createdAt'>) {
 }
 
 let isSyncingNow = false;
+let isMigratingProductSales = false;
 
 export const dbService = {
   // ─── COLA DE SINCRONIZACIÓN OFFLINE ─────────────────────────────────────────
@@ -1478,7 +1479,7 @@ export const dbService = {
   },
   // ─── VENTAS DE PRODUCTOS ─────────────────────────────────────────────────────
 
-  async getProductSales(): Promise<ProductSale[]> {
+async getProductSales(): Promise<ProductSale[]> {
     const cached = readLocal<ProductSale[]>('adranna_product_sales', []);
 
     if (isSupabaseConfigured() && isBrowserOnline()) {
@@ -1510,20 +1511,51 @@ export const dbService = {
             return mapped;
           }
 
-          // Migración: tabla vacía → subir ventas existentes desde citas guardadas localmente
-          if (data.length === 0 && cached.length === 0) {
-            const appointments = await this.getAppointments();
-            const salesFromApts: ProductSale[] = [];
-            for (const apt of appointments) {
-              if (apt.status === 'cancelado') continue;
-              const payMethod =
-                Array.isArray(apt.payments) && apt.payments.length > 0
-                  ? apt.payments[0].method
-                  : apt.paymentMethod || 'efectivo';
-              if (apt.soldProducts && apt.soldProducts.length > 0) {
-                for (const sp of apt.soldProducts) {
-                  const qty = Number(sp.quantity) || 1;
-                  const unit = Number(sp.unitPrice) || 0;
+          // Migración: tabla vacía → subir ventas e inventario desde citas guardadas localmente.
+          // Lock de módulo para evitar que dos sesiones/efectos corran la migración en paralelo.
+          if (data.length === 0 && !isMigratingProductSales) {
+            isMigratingProductSales = true;
+            try {
+              const appointments = await this.getAppointments();
+              const salesFromApts: ProductSale[] = [];
+
+              // Recolectar productos únicos para auto-crear el inventario
+              const inventoryMap = new Map<string, { name: string; presentation: string; unitPrice: number }>();
+
+              for (const apt of appointments) {
+                if (apt.status === 'cancelado') continue;
+                const payMethod =
+                  Array.isArray(apt.payments) && apt.payments.length > 0
+                    ? apt.payments[0].method
+                    : apt.paymentMethod || 'efectivo';
+                if (apt.soldProducts && apt.soldProducts.length > 0) {
+                  for (const sp of apt.soldProducts) {
+                    const qty = Number(sp.quantity) || 1;
+                    const unit = Number(sp.unitPrice) || 0;
+                    salesFromApts.push({
+                      id: generateUUID(),
+                      appointmentId: apt.id,
+                      date: apt.date,
+                      clientName: apt.clientName || '',
+                      clientId: apt.clientId || undefined,
+                      professionalName: apt.professionalName || '',
+                      productName: sp.name,
+                      presentation: sp.presentation || 'Unidad',
+                      quantity: qty,
+                      unitPrice: unit,
+                      subtotal: sp.subtotal !== undefined ? Number(sp.subtotal) : unit * qty,
+                      paymentMethod: payMethod as ProductSale['paymentMethod'],
+                    });
+                    // Registrar para inventario (precio máximo observado)
+                    if (sp.name && sp.name !== 'Productos (sin detalle)') {
+                      const key = `${sp.name}|${sp.presentation || 'Unidad'}`;
+                      const cur = inventoryMap.get(key);
+                      if (!cur || unit > cur.unitPrice) {
+                        inventoryMap.set(key, { name: sp.name, presentation: sp.presentation || 'Unidad', unitPrice: unit });
+                      }
+                    }
+                  }
+                } else if (Number(apt.productsTotal) > 0) {
                   salesFromApts.push({
                     id: generateUUID(),
                     appointmentId: apt.id,
@@ -1531,39 +1563,21 @@ export const dbService = {
                     clientName: apt.clientName || '',
                     clientId: apt.clientId || undefined,
                     professionalName: apt.professionalName || '',
-                    productName: sp.name,
-                    presentation: sp.presentation || 'Unidad',
-                    quantity: qty,
-                    unitPrice: unit,
-                    subtotal: sp.subtotal !== undefined ? Number(sp.subtotal) : unit * qty,
+                    productName: 'Productos (sin detalle)',
+                    presentation: 'Unidad',
+                    quantity: 1,
+                    unitPrice: Number(apt.productsTotal),
+                    subtotal: Number(apt.productsTotal),
                     paymentMethod: payMethod as ProductSale['paymentMethod'],
                   });
                 }
-              } else if (Number(apt.productsTotal) > 0) {
-                salesFromApts.push({
-                  id: generateUUID(),
-                  appointmentId: apt.id,
-                  date: apt.date,
-                  clientName: apt.clientName || '',
-                  clientId: apt.clientId || undefined,
-                  professionalName: apt.professionalName || '',
-                  productName: 'Productos (sin detalle)',
-                  presentation: 'Unidad',
-                  quantity: 1,
-                  unitPrice: Number(apt.productsTotal),
-                  subtotal: Number(apt.productsTotal),
-                  paymentMethod: payMethod as ProductSale['paymentMethod'],
-                });
               }
-            }
-            if (salesFromApts.length > 0) {
-              writeLocal('adranna_product_sales', salesFromApts);
-              for (const sale of salesFromApts) {
-                enqueueSync({
-                  table: 'product_sales',
-                  action: 'insert',
-                  recordId: sale.id,
-                  payload: {
+
+              // Subir ventas usando upsert idempotente (conflict: appointment_id + product_name + presentation)
+              if (salesFromApts.length > 0) {
+                writeLocal('adranna_product_sales', salesFromApts);
+                for (const sale of salesFromApts) {
+                  const row = {
                     id: sale.id,
                     appointment_id: sale.appointmentId || null,
                     date: sale.date,
@@ -1576,11 +1590,54 @@ export const dbService = {
                     unit_price: sale.unitPrice,
                     subtotal: sale.subtotal,
                     payment_method: sale.paymentMethod,
-                  },
-                  label: `Venta migrada: ${sale.productName}`,
-                });
+                  };
+                  try {
+                    await supabase
+                      .from('product_sales')
+                      .upsert(row, { onConflict: 'appointment_id,product_name,presentation', ignoreDuplicates: true });
+                  } catch {
+                    enqueueSync({ table: 'product_sales', action: 'insert', recordId: sale.id, payload: row, label: `Venta migrada: ${sale.productName}` });
+                  }
+                }
               }
+
+              // Auto-crear productos en inventory_products si no existen
+              if (inventoryMap.size > 0) {
+                const existingInv = readLocal<InventoryProduct[]>('adranna_inventory', []);
+                const existingKeys = new Set(existingInv.map((p) => `${p.name}|${p.presentation}`));
+                for (const [key, prod] of Array.from(inventoryMap.entries())) {
+                  if (!existingKeys.has(key)) {
+                    const newId = generateUUID();
+                    const invRow = {
+                      id: newId,
+                      name: prod.name,
+                      presentation: prod.presentation,
+                      price: prod.unitPrice,
+                      stock: null,
+                      category: 'General',
+                    };
+                    try {
+                      await supabase
+                        .from('inventory_products')
+                        .upsert(invRow, { onConflict: 'name,presentation', ignoreDuplicates: true });
+                    } catch {
+                      enqueueSync({ table: 'inventory_products', action: 'insert', recordId: newId, payload: invRow, label: `Producto migrado: ${prod.name}` });
+                    }
+                    existingInv.push({
+                      id: newId,
+                      name: prod.name,
+                      presentation: prod.presentation,
+                      price: prod.unitPrice,
+                      category: 'General',
+                    });
+                  }
+                }
+                writeLocal('adranna_inventory', existingInv);
+              }
+
               return salesFromApts;
+            } finally {
+              isMigratingProductSales = false;
             }
           }
         }
@@ -1603,7 +1660,10 @@ export const dbService = {
         : apt.paymentMethod || 'efectivo';
 
     const existing = readLocal<ProductSale[]>('adranna_product_sales', []);
-    // Eliminar ventas previas del mismo appointment_id para evitar duplicados
+    // Guardar IDs de ventas previas del mismo appointment antes de eliminarlas
+    const previousSaleIds = existing
+      .filter((s) => s.appointmentId === apt.id)
+      .map((s) => s.id);
     const filtered = existing.filter((s) => s.appointmentId !== apt.id);
 
     const newSales: ProductSale[] = apt.soldProducts.map((sp) => {
@@ -1630,8 +1690,8 @@ export const dbService = {
 
     if (!isSupabaseConfigured()) return;
 
-    // Eliminar ventas previas del appointment en Supabase y reinsertar
     if (isBrowserOnline()) {
+      // Eliminar ventas previas del appointment en Supabase y reinsertar
       try {
         await supabase.from('product_sales').delete().eq('appointment_id', apt.id);
       } catch { /* ignorar */ }
@@ -1660,6 +1720,10 @@ export const dbService = {
         }
       }
     } else {
+      // Offline: encolar deletes de ventas previas ya sincronizadas + inserts de las nuevas
+      for (const oldId of previousSaleIds) {
+        enqueueSync({ table: 'product_sales', action: 'delete', recordId: oldId, label: 'Reemplazar venta previa' });
+      }
       for (const sale of newSales) {
         const row = {
           id: sale.id,
