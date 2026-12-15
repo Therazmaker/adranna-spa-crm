@@ -16,6 +16,7 @@ import {
   Expense,
   InventoryProduct,
   SoldProductItem,
+  ProductSale,
 } from '@/types/database';
 
 export interface PendingSyncItem {
@@ -27,6 +28,7 @@ export interface PendingSyncItem {
     | 'professionals'
     | 'services'
     | 'inventory_products'
+    | 'product_sales'
     | 'podology_records'
     | 'massage_records';
   action: 'insert' | 'update' | 'upsert' | 'delete';
@@ -1474,6 +1476,210 @@ export const dbService = {
     }
     return true;
   },
+  // ─── VENTAS DE PRODUCTOS ─────────────────────────────────────────────────────
+
+  async getProductSales(): Promise<ProductSale[]> {
+    const cached = readLocal<ProductSale[]>('adranna_product_sales', []);
+
+    if (isSupabaseConfigured() && isBrowserOnline()) {
+      await this.syncPendingQueue();
+      try {
+        const { data, error } = await supabase
+          .from('product_sales')
+          .select('*')
+          .order('date', { ascending: false });
+
+        if (!error && data) {
+          if (data.length > 0) {
+            const mapped: ProductSale[] = data.map((r) => ({
+              id: r.id,
+              appointmentId: r.appointment_id || undefined,
+              date: r.date,
+              clientName: r.client_name || '',
+              clientId: r.client_id || undefined,
+              professionalName: r.professional_name || '',
+              productName: r.product_name,
+              presentation: r.presentation || 'Unidad',
+              quantity: Number(r.quantity) || 1,
+              unitPrice: Number(r.unit_price) || 0,
+              subtotal: Number(r.subtotal) || 0,
+              paymentMethod: (r.payment_method as ProductSale['paymentMethod']) || 'efectivo',
+              createdAt: r.created_at,
+            }));
+            writeLocal('adranna_product_sales', mapped);
+            return mapped;
+          }
+
+          // Migración: tabla vacía → subir ventas existentes desde citas guardadas localmente
+          if (data.length === 0 && cached.length === 0) {
+            const appointments = await this.getAppointments();
+            const salesFromApts: ProductSale[] = [];
+            for (const apt of appointments) {
+              if (apt.status === 'cancelado') continue;
+              const payMethod =
+                Array.isArray(apt.payments) && apt.payments.length > 0
+                  ? apt.payments[0].method
+                  : apt.paymentMethod || 'efectivo';
+              if (apt.soldProducts && apt.soldProducts.length > 0) {
+                for (const sp of apt.soldProducts) {
+                  const qty = Number(sp.quantity) || 1;
+                  const unit = Number(sp.unitPrice) || 0;
+                  salesFromApts.push({
+                    id: generateUUID(),
+                    appointmentId: apt.id,
+                    date: apt.date,
+                    clientName: apt.clientName || '',
+                    clientId: apt.clientId || undefined,
+                    professionalName: apt.professionalName || '',
+                    productName: sp.name,
+                    presentation: sp.presentation || 'Unidad',
+                    quantity: qty,
+                    unitPrice: unit,
+                    subtotal: sp.subtotal !== undefined ? Number(sp.subtotal) : unit * qty,
+                    paymentMethod: payMethod as ProductSale['paymentMethod'],
+                  });
+                }
+              } else if (Number(apt.productsTotal) > 0) {
+                salesFromApts.push({
+                  id: generateUUID(),
+                  appointmentId: apt.id,
+                  date: apt.date,
+                  clientName: apt.clientName || '',
+                  clientId: apt.clientId || undefined,
+                  professionalName: apt.professionalName || '',
+                  productName: 'Productos (sin detalle)',
+                  presentation: 'Unidad',
+                  quantity: 1,
+                  unitPrice: Number(apt.productsTotal),
+                  subtotal: Number(apt.productsTotal),
+                  paymentMethod: payMethod as ProductSale['paymentMethod'],
+                });
+              }
+            }
+            if (salesFromApts.length > 0) {
+              writeLocal('adranna_product_sales', salesFromApts);
+              for (const sale of salesFromApts) {
+                enqueueSync({
+                  table: 'product_sales',
+                  action: 'insert',
+                  recordId: sale.id,
+                  payload: {
+                    id: sale.id,
+                    appointment_id: sale.appointmentId || null,
+                    date: sale.date,
+                    client_name: sale.clientName,
+                    client_id: sale.clientId || null,
+                    professional_name: sale.professionalName,
+                    product_name: sale.productName,
+                    presentation: sale.presentation,
+                    quantity: sale.quantity,
+                    unit_price: sale.unitPrice,
+                    subtotal: sale.subtotal,
+                    payment_method: sale.paymentMethod,
+                  },
+                  label: `Venta migrada: ${sale.productName}`,
+                });
+              }
+              return salesFromApts;
+            }
+          }
+        }
+      } catch {
+        // fallback a caché local
+      }
+    }
+
+    return cached;
+  },
+
+  async saveProductSales(
+    apt: Pick<Appointment, 'id' | 'date' | 'clientName' | 'clientId' | 'professionalName' | 'soldProducts' | 'productsTotal' | 'paymentMethod' | 'payments'>
+  ): Promise<void> {
+    if (!apt.soldProducts || apt.soldProducts.length === 0) return;
+
+    const payMethod =
+      Array.isArray(apt.payments) && apt.payments.length > 0
+        ? apt.payments[0].method
+        : apt.paymentMethod || 'efectivo';
+
+    const existing = readLocal<ProductSale[]>('adranna_product_sales', []);
+    // Eliminar ventas previas del mismo appointment_id para evitar duplicados
+    const filtered = existing.filter((s) => s.appointmentId !== apt.id);
+
+    const newSales: ProductSale[] = apt.soldProducts.map((sp) => {
+      const qty = Number(sp.quantity) || 1;
+      const unit = Number(sp.unitPrice) || 0;
+      return {
+        id: generateUUID(),
+        appointmentId: apt.id,
+        date: apt.date,
+        clientName: apt.clientName || '',
+        clientId: apt.clientId || undefined,
+        professionalName: apt.professionalName || '',
+        productName: sp.name,
+        presentation: sp.presentation || 'Unidad',
+        quantity: qty,
+        unitPrice: unit,
+        subtotal: sp.subtotal !== undefined ? Number(sp.subtotal) : unit * qty,
+        paymentMethod: payMethod as ProductSale['paymentMethod'],
+        createdAt: new Date().toISOString(),
+      };
+    });
+
+    writeLocal('adranna_product_sales', [...newSales, ...filtered]);
+
+    if (!isSupabaseConfigured()) return;
+
+    // Eliminar ventas previas del appointment en Supabase y reinsertar
+    if (isBrowserOnline()) {
+      try {
+        await supabase.from('product_sales').delete().eq('appointment_id', apt.id);
+      } catch { /* ignorar */ }
+      for (const sale of newSales) {
+        const row = {
+          id: sale.id,
+          appointment_id: apt.id,
+          date: sale.date,
+          client_name: sale.clientName,
+          client_id: sale.clientId || null,
+          professional_name: sale.professionalName,
+          product_name: sale.productName,
+          presentation: sale.presentation,
+          quantity: sale.quantity,
+          unit_price: sale.unitPrice,
+          subtotal: sale.subtotal,
+          payment_method: sale.paymentMethod,
+        };
+        try {
+          const { error } = await supabase.from('product_sales').insert(row);
+          if (error) {
+            enqueueSync({ table: 'product_sales', action: 'insert', recordId: sale.id, payload: row, label: `Venta: ${sale.productName}` });
+          }
+        } catch {
+          enqueueSync({ table: 'product_sales', action: 'insert', recordId: sale.id, payload: row, label: `Venta: ${sale.productName}` });
+        }
+      }
+    } else {
+      for (const sale of newSales) {
+        const row = {
+          id: sale.id,
+          appointment_id: apt.id,
+          date: sale.date,
+          client_name: sale.clientName,
+          client_id: sale.clientId || null,
+          professional_name: sale.professionalName,
+          product_name: sale.productName,
+          presentation: sale.presentation,
+          quantity: sale.quantity,
+          unit_price: sale.unitPrice,
+          subtotal: sale.subtotal,
+          payment_method: sale.paymentMethod,
+        };
+        enqueueSync({ table: 'product_sales', action: 'insert', recordId: sale.id, payload: row, label: `Venta: ${sale.productName}` });
+      }
+    }
+  },
+
 };
 
 // ─── Helpers de codificación de metadatos en notes (100% compatible con Supabase) ───

@@ -210,3 +210,19 @@ export interface ServicePackage {
   sessionsIncluded?: number;
   createdAt?: string;
 }
+
+export interface ProductSale {
+  id: string;
+  appointmentId?: string;
+  date: string; // YYYY-MM-DD
+  clientName: string;
+  clientId?: string;
+  professionalName: string;
+  productName: string;
+  presentation: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  paymentMethod: PaymentMethod;
+  createdAt?: string;
+}
