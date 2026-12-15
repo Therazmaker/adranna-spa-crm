@@ -280,70 +280,79 @@ export default function InventarioPage() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filtered.map((prod) => {
+            <div className="rounded-2xl border border-surface-container-high overflow-hidden">
+              {/* Cabecera — solo en sm+ */}
+              <div className="hidden sm:grid sm:grid-cols-[1fr_6rem_6rem_4rem] gap-3 px-4 py-2 bg-surface-container text-[10px] uppercase tracking-wider font-bold text-outline border-b border-surface-container-high">
+                <span>Producto</span>
+                <span className="text-right">Precio</span>
+                <span className="text-right">Stock</span>
+                <span />
+              </div>
+
+              {filtered.map((prod, idx) => {
                 const lowStock = prod.stock !== undefined && prod.stock <= 3;
+                const stockChip = prod.stock !== undefined ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      lowStock
+                        ? 'bg-error-container/40 text-error border-error/30'
+                        : 'bg-surface-container-low text-on-surface-variant border-surface-container-high'
+                    }`}
+                  >
+                    {prod.stock} unid.
+                  </span>
+                ) : null;
+
                 return (
                   <div
                     key={prod.id}
-                    className="bg-surface-container-lowest rounded-2xl p-4 shadow-xs border border-surface-container-high/60 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow"
+                    className={`flex items-center gap-2 px-4 py-3 ${
+                      idx !== filtered.length - 1 ? 'border-b border-surface-container-high/70' : ''
+                    } hover:bg-surface-container/40 transition-colors`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded-md bg-secondary-container/50 text-secondary text-[10px] font-bold">
-                            {prod.presentation}
-                          </span>
-                          {prod.category && (
-                            <span className="text-[10px] text-outline font-medium truncate">
-                              {prod.category}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="font-serif text-base font-bold text-on-surface mt-1.5">
-                          {prod.name}
-                        </h3>
+                    {/* Nombre + meta + stock (en mobile stock va aquí) */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-serif text-sm font-bold text-on-surface">{prod.name}</span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-secondary-container/50 text-secondary text-[10px] font-bold">
+                          {prod.presentation}
+                        </span>
                       </div>
-
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <button
-                          onClick={() => openEdit(prod)}
-                          aria-label="Editar producto"
-                          className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-primary-container/20 text-primary transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">edit</span>
-                        </button>
-                        <button
-                          onClick={() => handleDelete(prod)}
-                          aria-label="Eliminar producto"
-                          className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-error-container/40 text-error transition-colors"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">delete</span>
-                        </button>
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        {prod.category && (
+                          <span className="text-[10px] text-outline">{prod.category}</span>
+                        )}
+                        {/* Stock inline — solo en móvil */}
+                        {stockChip && <span className="sm:hidden">{stockChip}</span>}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-surface-container-high/60">
-                      <div>
-                        <span className="text-[10px] uppercase tracking-wider text-outline font-bold block">
-                          Precio Venta
-                        </span>
-                        <span className="font-serif text-lg font-bold text-primary">
-                          S/ {prod.price.toFixed(2)}
-                        </span>
-                      </div>
+                    {/* Precio */}
+                    <span className="font-serif text-sm font-bold text-primary sm:w-24 text-right shrink-0">
+                      S/ {prod.price.toFixed(2)}
+                    </span>
 
-                      {prod.stock !== undefined && (
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                            lowStock
-                              ? 'bg-error-container/40 text-error border-error/30'
-                              : 'bg-surface-container-low text-on-surface-variant border-surface-container-high'
-                          }`}
-                        >
-                          Stock: {prod.stock} unid.
-                        </span>
-                      )}
+                    {/* Stock columna — solo en sm+ */}
+                    <span className="hidden sm:flex sm:w-24 justify-end shrink-0">
+                      {stockChip ?? <span className="text-[11px] text-outline">—</span>}
+                    </span>
+
+                    {/* Acciones */}
+                    <div className="flex items-center gap-0.5 sm:w-16 justify-end shrink-0">
+                      <button
+                        onClick={() => openEdit(prod)}
+                        aria-label="Editar producto"
+                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-primary-container/20 text-primary transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button
+                        onClick={() => handleDelete(prod)}
+                        aria-label="Eliminar producto"
+                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-error-container/40 text-error transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
                     </div>
                   </div>
                 );
