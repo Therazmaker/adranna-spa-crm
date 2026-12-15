@@ -235,6 +235,21 @@ export default function FinalizeSessionModal({
 
     await dbService.updateAppointment(appointment.id, updates);
 
+    // 2b. Guardar ventas de productos en Supabase
+    if (itemsToSave.length > 0) {
+      await dbService.saveProductSales({
+        id: appointment.id,
+        date: appointment.date,
+        clientName: appointment.clientName,
+        clientId: appointment.clientId,
+        professionalName: appointment.professionalName,
+        soldProducts: itemsToSave,
+        productsTotal: prodSum,
+        paymentMethod: getPrimaryMethod(payments, paymentMethod),
+        payments,
+      });
+    }
+
     // 3. Actualizar fecha de última visita y contador del paciente en su perfil
     if (appointment.clientId) {
       const clients = await dbService.getClients();
