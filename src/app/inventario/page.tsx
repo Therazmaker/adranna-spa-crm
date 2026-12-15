@@ -281,24 +281,36 @@ export default function InventarioPage() {
             </div>
           ) : (
             <div className="rounded-2xl border border-surface-container-high overflow-hidden">
-              {/* Cabecera */}
-              <div className="hidden sm:grid grid-cols-[1fr_auto_auto_auto] gap-3 px-4 py-2 bg-surface-container text-[10px] uppercase tracking-wider font-bold text-outline border-b border-surface-container-high">
+              {/* Cabecera — solo en sm+ */}
+              <div className="hidden sm:grid sm:grid-cols-[1fr_6rem_6rem_4rem] gap-3 px-4 py-2 bg-surface-container text-[10px] uppercase tracking-wider font-bold text-outline border-b border-surface-container-high">
                 <span>Producto</span>
-                <span className="text-right w-20">Precio</span>
-                <span className="text-right w-20">Stock</span>
-                <span className="w-16" />
+                <span className="text-right">Precio</span>
+                <span className="text-right">Stock</span>
+                <span />
               </div>
 
               {filtered.map((prod, idx) => {
                 const lowStock = prod.stock !== undefined && prod.stock <= 3;
+                const stockChip = prod.stock !== undefined ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      lowStock
+                        ? 'bg-error-container/40 text-error border-error/30'
+                        : 'bg-surface-container-low text-on-surface-variant border-surface-container-high'
+                    }`}
+                  >
+                    {prod.stock} unid.
+                  </span>
+                ) : null;
+
                 return (
                   <div
                     key={prod.id}
-                    className={`flex items-center gap-3 px-4 py-3 ${
+                    className={`flex items-center gap-2 px-4 py-3 ${
                       idx !== filtered.length - 1 ? 'border-b border-surface-container-high/70' : ''
                     } hover:bg-surface-container/40 transition-colors`}
                   >
-                    {/* Nombre + meta */}
+                    {/* Nombre + meta + stock (en mobile stock va aquí) */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-serif text-sm font-bold text-on-surface">{prod.name}</span>
@@ -306,35 +318,27 @@ export default function InventarioPage() {
                           {prod.presentation}
                         </span>
                       </div>
-                      {prod.category && (
-                        <span className="text-[10px] text-outline">{prod.category}</span>
-                      )}
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        {prod.category && (
+                          <span className="text-[10px] text-outline">{prod.category}</span>
+                        )}
+                        {/* Stock inline — solo en móvil */}
+                        {stockChip && <span className="sm:hidden">{stockChip}</span>}
+                      </div>
                     </div>
 
                     {/* Precio */}
-                    <span className="font-serif text-sm font-bold text-primary w-20 text-right shrink-0">
+                    <span className="font-serif text-sm font-bold text-primary sm:w-24 text-right shrink-0">
                       S/ {prod.price.toFixed(2)}
                     </span>
 
-                    {/* Stock */}
-                    <span className="w-20 text-right shrink-0">
-                      {prod.stock !== undefined ? (
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                            lowStock
-                              ? 'bg-error-container/40 text-error border-error/30'
-                              : 'bg-surface-container-low text-on-surface-variant border-surface-container-high'
-                          }`}
-                        >
-                          {prod.stock} unid.
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-outline">—</span>
-                      )}
+                    {/* Stock columna — solo en sm+ */}
+                    <span className="hidden sm:flex sm:w-24 justify-end shrink-0">
+                      {stockChip ?? <span className="text-[11px] text-outline">—</span>}
                     </span>
 
                     {/* Acciones */}
-                    <div className="flex items-center gap-0.5 w-16 justify-end shrink-0">
+                    <div className="flex items-center gap-0.5 sm:w-16 justify-end shrink-0">
                       <button
                         onClick={() => openEdit(prod)}
                         aria-label="Editar producto"
