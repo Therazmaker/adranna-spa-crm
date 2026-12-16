@@ -57,8 +57,10 @@ export default function ContabilidadPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [period, setPeriod] = useState<'today' | 'custom_date' | 'week' | 'quincena' | 'month' | 'all'>('today');
+  const [period, setPeriod] = useState<'today' | 'custom_date' | 'week' | 'quincena' | 'month' | 'all' | 'custom_range'>('today');
   const [customDate, setCustomDate] = useState(() => getLocalDateStr());
+  const [rangeStart, setRangeStart] = useState(() => getLocalDateStr());
+  const [rangeEnd, setRangeEnd] = useState(() => getLocalDateStr());
 
   // Filtros interactivos por Especialidad, Especialista y Buscador de Cliente
   const [selectedDiscipline, setSelectedDiscipline] = useState<'todas' | 'podologia' | 'masaje'>('todas');
@@ -194,6 +196,7 @@ export default function ContabilidadPage() {
     if (period === 'week') return dateStr >= startOfWeek;
     if (period === 'quincena') return dateStr >= quincena.start && dateStr <= quincena.end;
     if (period === 'month') return dateStr >= startOfMonth;
+    if (period === 'custom_range') return dateStr >= rangeStart && dateStr <= rangeEnd;
     return true;
   };
 
@@ -380,6 +383,7 @@ export default function ContabilidadPage() {
     quincena: { label: 'Esta Quincena', range: `${quincena.start} al ${quincena.end}` },
     month: { label: 'Este Mes', range: `${startOfMonth} al ${todayStr}` },
     all: { label: 'Todo el Historial', range: 'Histórico Completo' },
+    custom_range: { label: 'Rango Personalizado', range: `${rangeStart} al ${rangeEnd}` },
   };
 
   const handleUpdateDenom = (denomValue: number, qty: number) => {
@@ -497,45 +501,74 @@ export default function ContabilidadPage() {
       </div>
 
       {/* Selector de Período */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-surface-container p-1.5 rounded-2xl border border-surface-container-high/60">
-        <div className="flex items-center gap-2 px-2">
-          <span className="text-xs font-bold text-on-surface-variant">
-            Período del Cuadre:
-          </span>
-          {period === 'custom_date' && (
+      <div className="flex flex-col gap-2 bg-surface-container p-1.5 rounded-2xl border border-surface-container-high/60">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 px-2">
+            <span className="text-xs font-bold text-on-surface-variant">
+              Período del Cuadre:
+            </span>
+            {period === 'custom_date' && (
+              <input
+                type="date"
+                value={customDate}
+                onChange={(e) => setCustomDate(e.target.value)}
+                className="bg-surface-container-lowest border border-surface-container-high rounded-lg px-2.5 py-1 text-xs font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1 w-full sm:w-auto">
+            {(
+              [
+                { label: 'Hoy', value: 'today' },
+                { label: 'Elegir Día', value: 'custom_date' },
+                { label: 'Esta Semana', value: 'week' },
+                { label: 'Esta Quincena', value: 'quincena' },
+                { label: 'Este Mes', value: 'month' },
+                { label: 'Todo el Historial', value: 'all' },
+                { label: 'Rango de Fechas', value: 'custom_range' },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => setPeriod(p.value)}
+                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  period === p.value
+                    ? 'bg-surface-container-lowest text-primary shadow-xs'
+                    : 'text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {period === 'custom_range' && (
+          <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
+            <span className="material-symbols-outlined text-[16px] text-on-surface-variant">date_range</span>
+            <span className="text-xs text-on-surface-variant font-medium">Desde:</span>
             <input
               type="date"
-              value={customDate}
-              onChange={(e) => setCustomDate(e.target.value)}
+              value={rangeStart}
+              max={rangeEnd}
+              onChange={(e) => setRangeStart(e.target.value)}
               className="bg-surface-container-lowest border border-surface-container-high rounded-lg px-2.5 py-1 text-xs font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
             />
-          )}
-        </div>
-        <div className="flex flex-wrap gap-1 w-full sm:w-auto">
-          {(
-            [
-              { label: 'Hoy', value: 'today' },
-              { label: 'Elegir Día', value: 'custom_date' },
-              { label: 'Esta Semana', value: 'week' },
-              { label: 'Esta Quincena', value: 'quincena' },
-              { label: 'Este Mes', value: 'month' },
-              { label: 'Todo el Historial', value: 'all' },
-            ] as const
-          ).map((p) => (
-            <button
-              key={p.value}
-              type="button"
-              onClick={() => setPeriod(p.value)}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                period === p.value
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant hover:text-primary'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+            <span className="text-xs text-on-surface-variant font-medium">Hasta:</span>
+            <input
+              type="date"
+              value={rangeEnd}
+              min={rangeStart}
+              onChange={(e) => setRangeEnd(e.target.value)}
+              className="bg-surface-container-lowest border border-surface-container-high rounded-lg px-2.5 py-1 text-xs font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+            {rangeStart && rangeEnd && (
+              <span className="text-xs text-primary font-bold">
+                {rangeStart === rangeEnd ? rangeStart : `${rangeStart} → ${rangeEnd}`}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bento Financiero: Ingresos vs Egresos vs Margen */}
