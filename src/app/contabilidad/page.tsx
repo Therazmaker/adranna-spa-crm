@@ -196,7 +196,10 @@ export default function ContabilidadPage() {
     if (period === 'week') return dateStr >= startOfWeek;
     if (period === 'quincena') return dateStr >= quincena.start && dateStr <= quincena.end;
     if (period === 'month') return dateStr >= startOfMonth;
-    if (period === 'custom_range') return dateStr >= rangeStart && dateStr <= rangeEnd;
+    if (period === 'custom_range') {
+      if (!rangeStart || !rangeEnd) return false;
+      return dateStr >= rangeStart && dateStr <= rangeEnd;
+    }
     return true;
   };
 
